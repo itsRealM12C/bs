@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>webOS App List</title>
+
+<style>
+    body {
+        margin: 0;
+        background: #111;
+        color: #fff;
+        font-family: Arial, sans-serif;
+    }
+
+    #header {
+        padding: 15px;
+        font-size: 20px;
+        background: #222;
+    }
+
+    #apps {
+        display: flex;
+        flex-wrap: wrap;
+        padding: 10px;
+    }
+
+    .app {
+        width: 140px;
+        margin: 10px;
+        text-align: center;
+        background: #1a1a1a;
+        border-radius: 10px;
+        padding: 10px;
+    }
+
+    .app img {
+        width: 80px;
+        height: 80px;
+        object-fit: contain;
+        margin-bottom: 8px;
+    }
+
+    #loading {
+        display: none;
+        padding: 20px;
+        text-align: center;
+    }
+
+    #loading.visible {
+        display: block;
+    }
+
+    #error {
+        color: red;
+        padding: 10px;
+        white-space: pre-wrap;
+    }
+</style>
+</head>
+
+<body>
+
+<div id="header">Installed Apps</div>
+
+<div id="loading">Loading...</div>
+<div id="error"></div>
+<div id="apps"></div>
+
+<script>
+var appsContainer = document.getElementById('apps');
+var loading = document.getElementById('loading');
+var errorBox = document.getElementById('error');
+
+/* --------------------------
+   HBCHANNEL EXEC WRAPPER
+-------------------------- */
+function hbExec(cmd, callback) {
+    try {
+        webOS.service.request('luna://com.webos.service.hbchannel', {
+            method: 'exec',
+            parameters: { command: cmd },
+            onSuccess: function(res) {
+                callback(res.stdout || '', res.stderr || '');
+            },
+            onFailure: function(err) {
+                callback('', JSON.stringify(err));
+            }
+        });
+    } catch (e) {
+        callback('', e.message);
+    }
+}
+
+/* --------------------------
+   UI HELPERS
+-------------------------- */
+function showError(msg) {
+    errorBox.textContent = msg;
+    appsContainer.innerHTML = '';
+}
+
+function renderApps(apps) {
+    appsContainer.innerHTML = '';
+    errorBox.textContent = '';
+
+    if (!apps.length) {
+        showError('No apps found');
+        return;
+    }
+
+    apps.forEach(function(app) {
+        var div = document.createElement('div');
+        div.className = 'app';
+
+        var img = document.createElement('img');
+        img.src = app.icon || app.largeIcon || '';
+        img.onerror = function() { this.style.display = 'none'; };
+
+        var title = document.createElement('div');
+        title.textContent = app.title || app.id;
+
+        div.appendChild(img);
+        div.appendChild(title);
+
+        appsContainer.appendChild(div);
+    });
+}
+
+/* --------------------------
+   SAFE JSON PARSER
+-------------------------- */
+function extractJSON(raw) {
+    var match = (raw || '').match(/\{[\s\S]*\}/);
+    if (!match) throw new Error("No JSON found");
+    return JSON.parse(match[0]);
+}
+
+/* --------------------------
+   LOAD APPS (FIXED)
+-------------------------- */
+function loadApps() {
+    loading.classList.add('visible');
+
+    var cmd = "luna-send -n 1 luna://com.webos.applicationManager/listApps '{\"properties\":[\"id\",\"title\",\"icon\",\"largeIcon\"]}'";
+
+    hbExec(cmd, function(out, err) {
+        loading.classList.remove('visible');
+
+        if (err) {
+            showError("Exec error:\n" + err);
+            return;
+        }
+
+        try {
+            var data = extractJSON(out);
+
+            if (!data.returnValue) {
+                showError("API error:\n" + JSON.stringify(data));
+                return;
+            }
+
+            renderApps(data.apps || []);
+
+        } catch (e) {
+            console.error("RAW OUTPUT:", out);
+
+            showError(
+                "JSON ERROR: " + e.message +
+                "\n\nRAW (first 300 chars):\n" +
+                (out || '').slice(0, 300)
+            );
+        }
+    });
+}
+
+/* --------------------------
+   INIT
+-------------------------- */
+document.addEventListener('DOMContentLoaded', loadApps);
+</script>
+
+</body>
+</html>
